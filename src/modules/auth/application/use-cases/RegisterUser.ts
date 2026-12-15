@@ -1,0 +1,102 @@
+import { UserRepository } from '../../../users/application/ports/UserRepository.js';
+import { IPasswordHashPort } from '../ports/AuthPorts.js';
+import { RegisterInputDTO, RegisterResultDTO } from '../dto/AuthDTO.js';
+import type { MediaStoragePort } from '../../../../infrastructure/media/MediaStoragePort.js';
+import { resolveEntityImageUrl } from '../../../../infrastructure/media/resolveMediaUrl.js';
+import { ConflictError, ValidationError } from '../../../../shared/errors/DomainErrors.js';
+import type { IEventBus } from '../../../../infrastructure/messaging/EventBus.js';
+import {
+  NOTIFICATION_EVENTS,
+  createDomainEvent,
+} from '../../../notifications/domain/events/NotificationEvents.js';
+
+export interface RegisterReferralPort {
+  ensureAccount(userId: string): Promise<unknown>;
+  applyReferralCode(params: { userId: string; referralCode: string }): Promise<unknown>;
+  validateReferralCode(code: string): Promise<unknown>;
+}
+
+export interface RegisterUserDependencies {
+  userRepository: UserRepository;
+  passwordHasher: IPasswordHashPort;
+  mediaStorage?: MediaStoragePort;
+  eventBus?: IEventBus;
+  referralPort?: RegisterReferralPort;
+}
+
+export const createRegisterUser =
+  ({ userRepository, passwordHasher, mediaStorage, eventBus, referralPort }: RegisterUserDependencies) =>
+  async (dto: RegisterInputDTO): Promise<RegisterResultDTO> => {
+    const { email, password, role = 'user', name, phone_number, address, avatar_url, referralCode } = dto;
+
+    if (!email || !password || !name) {
+      throw new ValidationError('All fields required');
+    }
+
+    const cleanedReferralCode = referralCode?.trim().toUpperCase() || '';
+    if (cleanedReferralCode && referralPort) {
+      await referralPort.validateReferralCode(cleanedReferralCode);
+    }
+
+    const existingUser = await userRepository.findByEmail(email);
+    if (existingUser) {
+      throw new ConflictError('User already exists');
+    }
+
+    const resolvedAvatarUrl =
+      avatar_url !== undefined && avatar_url !== null && String(avatar_url).trim() !== ''
+        ? await resolveEntityImageUrl({
+            value: avatar_url,
+            folder: 'avatars',
+            publicIdPrefix: 'avatar',
+            mediaStorage,
+          })
+        : undefined;
+
+    const hashedPassword = await passwordHasher.hash(password, 10);
+
+    const newUser = await userRepository.createUser({
+      email,
+      password: hashedPassword,
+      role,
+    });
+
+    await userRepository.createProfile({
+      id: newUser.id,
+      name,
+      phone_number,
+      address,
+      avatar_url: resolvedAvatarUrl || undefined,
+    });
+
+    if (referralPort) {
+      await referralPort.ensureAccount(newUser.id);
+      if (cleanedReferralCode) {
+        await referralPort.applyReferralCode({
+          userId: newUser.id,
+          referralCode: cleanedReferralCode,
+        });
+      }
+    }
+
+    eventBus?.publishAsync(
+      createDomainEvent(NOTIFICATION_EVENTS.USER_REGISTERED, {
+        userId: newUser.id,
+        email: newUser.email,
+        name,
+        role: newUser.role,
+      }),
+    );
+
+    return {
+      user: {
+        id: newUser.id,
+        email: newUser.email,
+        role: newUser.role,
+        name,
+        phone_number: phone_number ?? null,
+        address: address ?? null,
+        avatar_url: resolvedAvatarUrl ?? null,
+      },
+    };
+  };
