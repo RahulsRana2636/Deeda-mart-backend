@@ -1,8 +1,13 @@
 import 'dotenv/config';
 
+export type CookieSameSite = 'lax' | 'strict' | 'none';
+
 export interface EnvConfig {
   PORT: number;
   FRONTEND_URL: string;
+  CORS_ORIGINS: string[];
+  ALLOW_VERCEL_PREVIEW_ORIGINS: boolean;
+  COOKIE_SAME_SITE: CookieSameSite;
   JWT_SECRET: string;
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
@@ -77,7 +82,24 @@ const parseCommaList = (val: string | undefined): string[] => {
   );
 };
 
+const normalizeUrl = (val: string): string => val.trim().replace(/\/+$/, '');
+
+const parseCookieSameSite = (
+  val: string | undefined,
+  fallback: CookieSameSite,
+): CookieSameSite => {
+  const normalized = val?.trim().toLowerCase();
+  if (normalized === 'lax' || normalized === 'strict' || normalized === 'none') {
+    return normalized;
+  }
+  return fallback;
+};
+
 const getEnv = (): EnvConfig => {
+  const nodeEnv = (process.env.NODE_ENV || 'development').trim();
+  const isProd = nodeEnv === 'production';
+  const port = parseInt(process.env.PORT || '5000', 10);
+
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
   const jwtSecret = process.env.JWT_SECRET;
@@ -90,6 +112,27 @@ const getEnv = (): EnvConfig => {
     throw new Error('JWT_SECRET is a required environment variable.');
   }
 
+  const configuredOrigins = parseCommaList(process.env.CORS_ORIGINS).map(normalizeUrl);
+  const rawFrontendUrl = process.env.FRONTEND_URL ? normalizeUrl(process.env.FRONTEND_URL) : '';
+  const frontendUrl =
+    rawFrontendUrl || configuredOrigins[0] || (isProd ? '' : 'http://localhost:3000');
+
+  if (isProd && !frontendUrl) {
+    throw new Error(
+      'FRONTEND_URL (or CORS_ORIGINS) is required in production so CORS and email links use your deployed client URL.',
+    );
+  }
+
+  const corsOrigins = Array.from(
+    new Set([frontendUrl, ...configuredOrigins].filter(Boolean)),
+  );
+
+  const backendPublicUrl = normalizeUrl(
+    process.env.BACKEND_PUBLIC_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      (isProd ? '' : `http://localhost:${port}`),
+  );
+
   const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
   const smtpPort = parseIntWithFallback(process.env.SMTP_PORT, 465);
   const smtpSecure = parseBoolean(process.env.SMTP_SECURE, smtpPort === 465);
@@ -99,12 +142,18 @@ const getEnv = (): EnvConfig => {
   const emailEnabled = parseBoolean(process.env.EMAIL_ENABLED, hasSmtpCreds);
 
   return {
-    PORT: parseInt(process.env.PORT || '5000', 10),
-    FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:3000',
+    PORT: port,
+    FRONTEND_URL: frontendUrl,
+    CORS_ORIGINS: corsOrigins,
+    ALLOW_VERCEL_PREVIEW_ORIGINS: parseBoolean(process.env.ALLOW_VERCEL_PREVIEW_ORIGINS, false),
+    COOKIE_SAME_SITE: parseCookieSameSite(
+      process.env.COOKIE_SAME_SITE,
+      isProd ? 'none' : 'lax',
+    ),
     JWT_SECRET: jwtSecret,
     SUPABASE_URL: supabaseUrl,
     SUPABASE_SERVICE_ROLE_KEY: supabaseKey,
-    NODE_ENV: process.env.NODE_ENV || 'development',
+    NODE_ENV: nodeEnv,
     RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || '',
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || '',
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || '',
@@ -143,7 +192,7 @@ const getEnv = (): EnvConfig => {
     PLATFORM_STATE: (process.env.PLATFORM_STATE || 'Punjab').trim(),
     PLATFORM_STATE_CODE: (process.env.PLATFORM_STATE_CODE || '03').trim(),
     PLATFORM_REGISTERED_ADDRESS: (process.env.PLATFORM_REGISTERED_ADDRESS || 'Deeda-Mart Corporate Office, SAS Nagar, Punjab - 140301').trim(),
-    BACKEND_PUBLIC_URL: (process.env.BACKEND_PUBLIC_URL || `http://localhost:${parseInt(process.env.PORT || '5000', 10)}`).trim(),
+    BACKEND_PUBLIC_URL: backendPublicUrl,
     DOCUMENT_LINK_SECRET: (process.env.DOCUMENT_LINK_SECRET || jwtSecret).trim(),
     DOCUMENT_LINK_TTL_HOURS: Math.max(1, parseIntWithFallback(process.env.DOCUMENT_LINK_TTL_HOURS, 168)),
     DOCUMENT_ATTACH_PDF_EMAIL: parseBoolean(process.env.DOCUMENT_ATTACH_PDF_EMAIL, true),

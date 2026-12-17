@@ -71,7 +71,7 @@ function computeRateInr(
 }
 
 export const createMockShippingProvider = (cfg: MockShippingProviderConfig): ShippingProviderPort => {
-  const baseUrl = (cfg.frontendUrl || 'http://localhost:3000').replace(/\/+$/, '');
+  const baseUrl = (cfg.frontendUrl || '').replace(/\/+$/, '');
   const webhookSecret = (cfg.webhookSecret || 'dev_shipping_webhook_secret').trim();
 
   return {

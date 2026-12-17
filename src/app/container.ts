@@ -261,6 +261,7 @@ import {
   type NotificationController,
 } from '../modules/notifications/index.js';
 import { config } from '../config/env.config.js';
+import { createCorsOriginValidator } from '../config/cors.js';
 import { createCloudinaryMediaAdapter, type MediaStoragePort } from '../infrastructure/media/index.js';
 import { memoryCache } from '../infrastructure/cache/MemoryCache.js';
 import {
@@ -1364,6 +1365,10 @@ export const createContainer = (): Container => {
     const gateway = createSocketIONotificationGateway({
       httpServer,
       frontendUrl: config.FRONTEND_URL,
+      corsOrigin: createCorsOriginValidator({
+        allowedOrigins: config.CORS_ORIGINS,
+        allowVercelPreviewOrigins: config.ALLOW_VERCEL_PREVIEW_ORIGINS,
+      }),
       tokenPort: tokenService,
     });
     realtimeNotifier.attach(gateway);

@@ -7,9 +7,15 @@ import type { RecipientRole } from '../../domain/entities/EmailJob.js';
 import { normalizeUserToRecipientRole } from '../../domain/entities/Notification.js';
 import { logger } from '../../../../shared/logger/Logger.js';
 
+export type SocketCorsOrigin =
+  | string
+  | string[]
+  | ((origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => void);
+
 export interface SocketIONotificationGatewayDependencies {
   httpServer: HttpServer;
-  frontendUrl: string;
+  frontendUrl?: string;
+  corsOrigin?: SocketCorsOrigin;
   tokenPort?: IAuthTokenPort;
 }
 
@@ -86,14 +92,15 @@ export const getRoleRoom = (role: RecipientRole): string => `role:${role}`;
 export const createSocketIONotificationGateway = ({
   httpServer,
   frontendUrl,
+  corsOrigin,
   tokenPort = tokenService,
 }: SocketIONotificationGatewayDependencies): SocketIONotificationGateway => {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: frontendUrl,
+      origin: corsOrigin ?? frontendUrl,
       credentials: true,
     },
-    transports: ['websocket', 'polling'],
+    transports: ['polling', 'websocket'],
   });
 
   io.use(createSocketAuthMiddleware(tokenPort));

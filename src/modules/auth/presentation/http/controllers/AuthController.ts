@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { RegisterInputDTO, LoginInputDTO } from '../../../application/dto/AuthDTO.js';
 import { RequestWithUser } from '../middleware/authMiddleware.js';
 import { config } from '../../../../../config/env.config.js';
+import { tokenService } from '../../../../../infrastructure/auth/TokenService.js';
 
 export interface AuthControllerDependencies {
   registerUser: (dto: RegisterInputDTO) => Promise<any>;
@@ -13,8 +14,21 @@ export interface AuthController {
   register: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   login: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   getMe: (req: RequestWithUser, res: Response, next: NextFunction) => Promise<void>;
+  getSocketToken: (req: RequestWithUser, res: Response, next: NextFunction) => Promise<void>;
   logout: (req: Request, res: Response) => Promise<void>;
 }
+
+const getAuthCookieOptions = () => {
+  const isProd = config.NODE_ENV === 'production';
+  const sameSite = isProd ? config.COOKIE_SAME_SITE : 'lax';
+  const secure = isProd || sameSite === 'none';
+  return {
+    httpOnly: true,
+    secure,
+    sameSite,
+    path: '/',
+  } as const;
+};
 
 export const createAuthController = ({
   registerUser,
@@ -37,18 +51,15 @@ export const createAuthController = ({
     try {
       const result = await loginUser(req.body);
 
-      const isProd = config.NODE_ENV === 'production';
       res.cookie('token', result.token, {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: isProd ? 'strict' : 'lax',
-        path: '/',
+        ...getAuthCookieOptions(),
         maxAge: 24 * 60 * 60 * 1000, // 1 day
       });
 
       res.status(200).json({
         message: 'Login successful',
         user: result.user,
+        token: result.token,
       });
     } catch (err) {
       next(err);
@@ -65,14 +76,25 @@ export const createAuthController = ({
     }
   },
 
+  getSocketToken: async (req: RequestWithUser, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user?.id) {
+        res.status(401).json({ message: 'You are not logged in. Please log in.' });
+        return;
+      }
+
+      const token = tokenService.generateToken(
+        { id: req.user.id, role: req.user.role },
+        '5m',
+      );
+      res.status(200).json({ token });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   logout: async (_req: Request, res: Response): Promise<void> => {
-    const isProd = config.NODE_ENV === 'production';
-    res.clearCookie('token', {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: isProd ? 'strict' : 'lax',
-      path: '/',
-    });
+    res.clearCookie('token', getAuthCookieOptions());
     res.status(200).json({ message: 'Logged out successfully' });
   },
 });

@@ -31,7 +31,7 @@ export const createResendDocumentEmail = ({
   attachPdf = true,
 }: ResendDocumentEmailDependencies) => {
   const cleanFrontend = frontendUrl.replace(/\/+$/, '');
-  const cleanBackend = (backendPublicUrl || frontendUrl.replace(':3000', ':5000')).replace(/\/+$/, '');
+  const cleanBackend = (backendPublicUrl || cleanFrontend).replace(/\/+$/, '');
 
   return async (input: ResendDocumentEmailInput) => {
     if (!input.requestingUser?.id) {

@@ -9,6 +9,7 @@ export const createAuthRouter = (authController: AuthController): Router => {
   router.post('/login', authController.login);
   router.post('/logout', authController.logout);
   router.get('/me', verifyToken, authController.getMe);
+  router.get('/socket-token', verifyToken, authController.getSocketToken);
 
   return router;
 };
