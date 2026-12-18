@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCorsOriginValidator, isOriginAllowed } from '../cors.js';
+import { createCorsOptions, createCorsOriginValidator, isOriginAllowed } from '../cors.js';
 
 describe('CORS origin policy', () => {
   it('allows non-browser requests without an Origin header', () => {
@@ -62,5 +62,15 @@ describe('CORS origin policy', () => {
     });
     assert.ok(blockedResult.err instanceof Error);
     assert.match(blockedResult.err.message, /CORS policy/i);
+  });
+
+  it('includes required custom headers such as X-Search-Session and Idempotency-Key', () => {
+    const options = createCorsOptions({
+      allowedOrigins: ['https://deeda-mart-frontend.vercel.app'],
+    });
+    const allowed = Array.isArray(options.allowedHeaders) ? options.allowedHeaders : [];
+    assert.ok(allowed.includes('X-Search-Session'));
+    assert.ok(allowed.includes('Idempotency-Key'));
+    assert.ok(allowed.includes('Authorization'));
   });
 });

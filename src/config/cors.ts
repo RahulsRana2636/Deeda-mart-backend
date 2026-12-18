@@ -69,6 +69,8 @@ export const createCorsOptions = (policy: CorsPolicyConfig): CorsOptions => ({
     'Authorization',
     'Idempotency-Key',
     'X-Requested-With',
+    'X-Search-Session',
+    'Accept',
   ],
   exposedHeaders: ['Content-Disposition'],
   optionsSuccessStatus: 204,
