@@ -24,7 +24,7 @@ export * from './application/use-cases/PublishPlatformAlert.js';
 export * from './application/services/NotificationOrchestrator.js';
 export * from './application/services/EmailRetryWorker.js';
 export * from './application/services/NotificationWorker.js';
-export * from './infrastructure/mail/NodemailerTransport.js';
+export * from './infrastructure/mail/ResendHttpTransport.js';
 export * from './infrastructure/persistence/SupabaseEmailLogRepository.js';
 export * from './infrastructure/persistence/SupabaseNotificationDataResolver.js';
 export * from './infrastructure/persistence/SupabaseNotificationRepository.js';

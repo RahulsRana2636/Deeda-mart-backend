@@ -20,7 +20,7 @@ const mapRowToEmailJob = (row: any): EmailJob => ({
   attempts: Number(row.attempts ?? 0),
   maxAttempts: Number(row.max_attempts ?? 5),
   nextRetryAt: row.next_retry_at,
-  provider: row.provider || 'nodemailer',
+  provider: row.provider || 'resend',
   providerMessageId: row.provider_message_id ?? null,
   lastError: row.last_error ?? null,
   idempotencyKey: row.idempotency_key ?? null,
@@ -75,7 +75,7 @@ export const createSupabaseEmailLogRepository = (
         payload: params.payload,
         status: params.status || 'pending',
         max_attempts: params.maxAttempts ?? 5,
-        provider: params.provider || 'nodemailer',
+        provider: params.provider || 'resend',
         idempotency_key: params.idempotencyKey || null,
         correlation_id: params.correlationId || null,
       })

@@ -16,11 +16,7 @@ export interface EnvConfig {
   RAZORPAY_KEY_SECRET: string;
   RAZORPAY_WEBHOOK_SECRET: string;
   EMAIL_ENABLED: boolean;
-  SMTP_HOST: string;
-  SMTP_PORT: number;
-  SMTP_SECURE: boolean;
-  SMTP_USER: string;
-  SMTP_PASS: string;
+  RESEND_API_KEY: string;
   EMAIL_FROM_NAME: string;
   EMAIL_FROM_ADDRESS: string;
   ADMIN_ALERT_EMAILS: string[];
@@ -133,13 +129,8 @@ const getEnv = (): EnvConfig => {
       (isProd ? '' : `http://localhost:${port}`),
   );
 
-  const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-  const smtpPort = parseIntWithFallback(process.env.SMTP_PORT, 465);
-  const smtpSecure = parseBoolean(process.env.SMTP_SECURE, smtpPort === 465);
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  const hasSmtpCreds = Boolean(smtpHost && smtpUser && smtpPass);
-  const emailEnabled = parseBoolean(process.env.EMAIL_ENABLED, hasSmtpCreds);
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  const emailEnabled = parseBoolean(process.env.EMAIL_ENABLED, Boolean(resendApiKey));
 
   return {
     PORT: port,
@@ -158,13 +149,9 @@ const getEnv = (): EnvConfig => {
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || '',
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || '',
     EMAIL_ENABLED: emailEnabled,
-    SMTP_HOST: smtpHost,
-    SMTP_PORT: smtpPort,
-    SMTP_SECURE: smtpSecure,
-    SMTP_USER: smtpUser,
-    SMTP_PASS: smtpPass,
+    RESEND_API_KEY: resendApiKey,
     EMAIL_FROM_NAME: (process.env.EMAIL_FROM_NAME || 'Deeda-Mart').trim(),
-    EMAIL_FROM_ADDRESS: (process.env.EMAIL_FROM_ADDRESS || smtpUser || 'no-reply@deedamart.com').trim(),
+    EMAIL_FROM_ADDRESS: (process.env.EMAIL_FROM_ADDRESS || 'no-reply@colorverse.online').trim(),
     ADMIN_ALERT_EMAILS: parseCommaList(process.env.ADMIN_ALERT_EMAILS),
     EMAIL_MAX_RETRIES: Math.max(1, parseIntWithFallback(process.env.EMAIL_MAX_RETRIES, 5)),
     EMAIL_RETRY_POLL_MS: Math.max(5000, parseIntWithFallback(process.env.EMAIL_RETRY_POLL_MS, 30000)),

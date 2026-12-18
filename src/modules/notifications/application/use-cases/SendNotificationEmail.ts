@@ -64,7 +64,7 @@ export const createSendNotificationEmail = ({
           payload: input.payload,
           status: 'pending',
           maxAttempts,
-          provider: 'nodemailer',
+          provider: 'resend',
           idempotencyKey: input.idempotencyKey || null,
           correlationId: input.correlationId || null,
         });

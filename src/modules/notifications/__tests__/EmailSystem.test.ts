@@ -6,7 +6,7 @@ import type { EmailLogRepository } from '../application/ports/EmailLogRepository
 import type { EmailTransportPort } from '../application/ports/EmailTransportPort.js';
 import { createSendNotificationEmail } from '../application/use-cases/SendNotificationEmail.js';
 import { createEmailRetryWorker } from '../application/services/EmailRetryWorker.js';
-import { createNodemailerTransport } from '../infrastructure/mail/NodemailerTransport.js';
+import { createResendHttpTransport } from '../infrastructure/mail/ResendHttpTransport.js';
 import { renderEmailByTemplate } from '../infrastructure/templates/templateRegistry.js';
 
 describe('Email Notification System — Core Infrastructure', () => {
@@ -30,16 +30,12 @@ describe('Email Notification System — Core Infrastructure', () => {
     assert.equal(secondHandlerRan, true);
   });
 
-  it('NodemailerTransport safely runs in dry-run mode when SMTP is unconfigured', async () => {
-    const transport = createNodemailerTransport({
+  it('ResendHttpTransport runs in dry-run mode when disabled or API key is missing', async () => {
+    const transport = createResendHttpTransport({
       enabled: false,
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true,
-      user: '',
-      pass: '',
+      apiKey: '',
       fromName: 'Deeda-Mart',
-      fromAddress: 'no-reply@deedamart.com',
+      fromAddress: 'no-reply@colorverse.online',
     });
 
     const verified = await transport.verifyConnection();
@@ -53,6 +49,97 @@ describe('Email Notification System — Core Infrastructure', () => {
     });
     assert.equal(res.dryRun, true);
     assert.ok(res.messageId?.startsWith('dry-run-'));
+  });
+
+  it('ResendHttpTransport sends HTML, text, and base64 PDF attachments over HTTPS', async () => {
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return new Response(JSON.stringify({ id: 're_msg_123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const transport = createResendHttpTransport(
+      {
+        enabled: true,
+        apiKey: 're_test_key',
+        fromName: 'Deeda-Mart',
+        fromAddress: 'no-reply@colorverse.online',
+      },
+      mockFetch,
+    );
+
+    assert.equal(await transport.verifyConnection(), true);
+
+    const pdfBytes = Buffer.from('%PDF-1.4 sample');
+    const res = await transport.sendMail({
+      to: 'buyer@example.com',
+      subject: 'Invoice #INV-1',
+      html: '<p>Attached invoice</p>',
+      text: 'Attached invoice',
+      attachments: [
+        {
+          filename: 'INV-1.pdf',
+          content: pdfBytes,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    assert.equal(res.dryRun, false);
+    assert.equal(res.messageId, 're_msg_123');
+    assert.equal(capturedUrl, 'https://api.resend.com/emails');
+    assert.equal(capturedInit?.method, 'POST');
+    assert.equal(
+      (capturedInit?.headers as Record<string, string>)?.Authorization,
+      'Bearer re_test_key',
+    );
+
+    const payload = JSON.parse(String(capturedInit?.body));
+    assert.equal(payload.from, '"Deeda-Mart" <no-reply@colorverse.online>');
+    assert.equal(payload.to, 'buyer@example.com');
+    assert.equal(payload.subject, 'Invoice #INV-1');
+    assert.deepEqual(payload.attachments, [
+      {
+        filename: 'INV-1.pdf',
+        content: pdfBytes.toString('base64'),
+        content_type: 'application/pdf',
+      },
+    ]);
+  });
+
+  it('ResendHttpTransport throws descriptive error on non-2xx API responses', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ message: 'Invalid API key' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const transport = createResendHttpTransport(
+      {
+        enabled: true,
+        apiKey: 're_bad_key',
+        fromName: 'Deeda-Mart',
+        fromAddress: 'no-reply@colorverse.online',
+      },
+      mockFetch,
+    );
+
+    await assert.rejects(
+      () =>
+        transport.sendMail({
+          to: 'buyer@example.com',
+          subject: 'Test',
+          html: '<p>Hello</p>',
+          text: 'Hello',
+        }),
+      /Resend API error \(403\): Invalid API key/,
+    );
   });
 
   it('SendNotificationEmail deduplicates by idempotencyKey and handles SMTP errors without throwing', async () => {
@@ -77,7 +164,7 @@ describe('Email Notification System — Core Infrastructure', () => {
           attempts: 0,
           maxAttempts: params.maxAttempts ?? 5,
           nextRetryAt: new Date().toISOString(),
-          provider: 'nodemailer',
+          provider: 'resend',
           providerMessageId: null,
           lastError: null,
           idempotencyKey: params.idempotencyKey || null,
@@ -188,7 +275,7 @@ describe('Email Notification System — Core Infrastructure', () => {
         attempts: 1,
         maxAttempts: 5,
         nextRetryAt: new Date(Date.now() - 1000).toISOString(),
-        provider: 'nodemailer',
+        provider: 'resend',
         providerMessageId: null,
         lastError: 'timeout',
         idempotencyKey: 'w1',
@@ -209,7 +296,7 @@ describe('Email Notification System — Core Infrastructure', () => {
         attempts: 4,
         maxAttempts: 5,
         nextRetryAt: new Date(Date.now() - 1000).toISOString(),
-        provider: 'nodemailer',
+        provider: 'resend',
         providerMessageId: null,
         lastError: 'timeout',
         idempotencyKey: 'w2',

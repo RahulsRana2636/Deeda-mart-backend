@@ -231,7 +231,7 @@ import type { CartProductStockPort } from '../modules/cart/application/use-cases
 import type { Server as HttpServer } from 'node:http';
 // Notifications Module
 import {
-  createNodemailerTransport,
+  createResendHttpTransport,
   createSupabaseEmailLogRepository,
   createSupabaseNotificationDataResolver,
   createSupabaseNotificationRepository,
@@ -963,14 +963,10 @@ export const createContainer = (): Container => {
     pollIntervalMs: config.INVENTORY_EXPIRY_POLL_MS,
   });
 
-  // 12. Notifications Module (In-App + Socket.IO + Nodemailer + Outbox Workers)
-  const emailTransport = createNodemailerTransport({
+  // 12. Notifications Module (In-App + Socket.IO + Resend HTTPS + Outbox Workers)
+  const emailTransport = createResendHttpTransport({
     enabled: config.EMAIL_ENABLED,
-    host: config.SMTP_HOST,
-    port: config.SMTP_PORT,
-    secure: config.SMTP_SECURE,
-    user: config.SMTP_USER,
-    pass: config.SMTP_PASS,
+    apiKey: config.RESEND_API_KEY,
     fromName: config.EMAIL_FROM_NAME,
     fromAddress: config.EMAIL_FROM_ADDRESS,
   });
