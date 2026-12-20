@@ -1,3 +1,5 @@
+import type { UserStatus } from '../../../users/domain/entities/User.js';
+
 export interface RegisterInputDTO {
   email: string;
   password: string;
@@ -12,13 +14,18 @@ export interface RegisterInputDTO {
 export interface LoginInputDTO {
   email: string;
   password: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
 }
 
 export interface AuthUserResponseDTO {
   id: string;
   email: string;
   role: string;
-  status?: 'active' | 'suspended' | 'banned';
+  status?: UserStatus;
+  email_verified?: boolean;
+  has_password?: boolean;
+  linked_providers?: string[];
   name: string;
   phone_number?: string | null;
   address?: string | null;
@@ -28,6 +35,8 @@ export interface AuthUserResponseDTO {
 export interface LoginResultDTO {
   user: AuthUserResponseDTO;
   token: string;
+  refreshToken?: string;
+  sessionId?: string;
 }
 
 export interface RegisterResultDTO {

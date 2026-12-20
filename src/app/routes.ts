@@ -33,6 +33,7 @@ import {
 } from '../modules/catalog/index.js';
 import { createMediaRouter } from '../modules/media/index.js';
 import { createCmsRouter } from '../modules/cms/index.js';
+import { createSupportRouter } from '../modules/support/index.js';
 import { isAdmin } from '../modules/auth/presentation/http/middleware/authMiddleware.js';
 
 export const createRoutes = (container: Container): Router => {
@@ -87,6 +88,14 @@ export const createRoutes = (container: Container): Router => {
     '/cms',
     createCmsRouter(
       container.cmsController,
+      container.authenticate,
+      isAdmin as unknown as import('express').RequestHandler,
+    ),
+  );
+  router.use(
+    '/support',
+    createSupportRouter(
+      container.supportController,
       container.authenticate,
       isAdmin as unknown as import('express').RequestHandler,
     ),

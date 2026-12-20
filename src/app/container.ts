@@ -42,6 +42,12 @@ import {
 import { createRegisterUser } from '../modules/auth/application/use-cases/RegisterUser.js';
 import { createLoginUser } from '../modules/auth/application/use-cases/LoginUser.js';
 import { createGetCurrentUser } from '../modules/auth/application/use-cases/GetCurrentUser.js';
+import { createVerifyEmailUseCases } from '../modules/auth/application/use-cases/VerifyEmail.js';
+import { createPasswordResetUseCases } from '../modules/auth/application/use-cases/PasswordReset.js';
+import { createRefreshSessionUseCase } from '../modules/auth/application/use-cases/RefreshSession.js';
+import { createManageSessionsUseCases } from '../modules/auth/application/use-cases/ManageSessions.js';
+import { createGoogleOAuthUseCases } from '../modules/auth/application/use-cases/GoogleOAuth.js';
+import { createSupabaseAuthSecurityRepository } from '../modules/auth/infrastructure/persistence/SupabaseAuthSecurityRepository.js';
 import { createAuthController, AuthController } from '../modules/auth/presentation/http/controllers/AuthController.js';
 
 // Products Use Cases & Controller
@@ -153,6 +159,31 @@ import {
   type LoyaltyController,
   type LoyaltyRepository,
 } from '../modules/loyalty/index.js';
+
+import {
+  createSupabaseSupportRepository,
+  createSupabaseSupportReferenceValidator,
+  createMockSmsTransport,
+  createTwilioSmsTransport,
+  createNoopWhatsAppTransport,
+  createSupportCommunicationDispatcher,
+  createCreateSupportTicket,
+  createGetCustomerTickets,
+  createGetTicketDetail,
+  createGetGuestTicketByNumber,
+  createAddTicketMessage,
+  createListAdminSupportTickets,
+  createGetAdminSupportDashboard,
+  createAssignSupportTicket,
+  createUpdateTicketStatus,
+  createUpdateTicketPriority,
+  createEscalateSupportTicket,
+  createResolveSupportTicket,
+  createGetCustomerCommunicationHistory,
+  createSupportController,
+  type SupportController,
+  type SupportTicketRepository,
+} from '../modules/support/index.js';
 
 // Orders Module
 import {
@@ -421,6 +452,8 @@ export interface Container {
   shipmentController: ShipmentController;
   returnController: ReturnController;
   disputeController: DisputeController;
+  supportController: SupportController;
+  supportRepository: SupportTicketRepository;
   documentController: DocumentController;
   documentRepository: DocumentRepository;
   reviewController: ReviewController;
@@ -529,9 +562,14 @@ export const createContainer = (): Container => {
     mediaUseCases,
     cloudinaryCloudName: config.CLOUDINARY_CLOUD_NAME,
   });
+  const authSecurityRepository = createSupabaseAuthSecurityRepository(supabase);
   const userController = createUserController({
     getMyProfile,
     updateMyProfile,
+    userRepository,
+    passwordHasher,
+    authSecurityRepository,
+    eventBus,
   });
 
   // 2B. Promotions & Loyalty Repositories (needed by Auth referral & Product enrichment)
@@ -542,23 +580,64 @@ export const createContainer = (): Container => {
   const enrichProductsWithOffers = createEnrichProductsWithOffers(promotionRepository);
 
   // 3. Auth Use Cases & Controller
+  const referralPort = {
+    ensureAccount: (uid: string) => loyaltyRepository.ensureAccount(uid),
+    applyReferralCode,
+    validateReferralCode,
+  };
   const registerUser = createRegisterUser({
     userRepository,
     passwordHasher,
     mediaStorage,
     eventBus,
-    referralPort: {
-      ensureAccount: (uid) => loyaltyRepository.ensureAccount(uid),
-      applyReferralCode,
-      validateReferralCode,
-    },
+    referralPort,
+    authSecurityRepository,
+    tokenService,
   });
-  const loginUser = createLoginUser({ userRepository, passwordHasher, tokenService });
-  const getCurrentUser = createGetCurrentUser({ userRepository });
+  const loginUser = createLoginUser({
+    userRepository,
+    passwordHasher,
+    tokenService,
+    authSecurityRepository,
+    eventBus,
+  });
+  const getCurrentUser = createGetCurrentUser({ userRepository, authSecurityRepository });
+  const refreshSession = createRefreshSessionUseCase({
+    userRepository,
+    authSecurityRepository,
+    tokenService,
+  });
+  const verifyEmailUseCases = createVerifyEmailUseCases({
+    userRepository,
+    authSecurityRepository,
+    tokenService,
+    eventBus,
+  });
+  const passwordResetUseCases = createPasswordResetUseCases({
+    userRepository,
+    authSecurityRepository,
+    passwordHasher,
+    tokenService,
+    eventBus,
+  });
+  const googleOAuthUseCases = createGoogleOAuthUseCases({
+    userRepository,
+    authSecurityRepository,
+    tokenService,
+    referralPort,
+    eventBus,
+  });
+  const manageSessionsUseCases = createManageSessionsUseCases(authSecurityRepository);
   const authController = createAuthController({
     registerUser,
     loginUser,
     getCurrentUser,
+    authSecurityRepository,
+    refreshSession,
+    verifyEmailUseCases,
+    passwordResetUseCases,
+    googleOAuthUseCases,
+    manageSessionsUseCases,
   });
 
   // 4. Products Use Cases & Controller
@@ -1357,6 +1436,89 @@ export const createContainer = (): Container => {
   });
   const cmsController = createCmsController(cmsUseCases);
 
+  // 18. Phase 16: Customer Support & Communication Module
+  const supportRepository = createSupabaseSupportRepository(supabase);
+  const supportReferenceValidator = createSupabaseSupportReferenceValidator(supabase);
+  const smsTransport =
+    config.SMS_PROVIDER === 'twilio'
+      ? createTwilioSmsTransport({
+          enabled: config.SMS_ENABLED,
+          accountSid: config.TWILIO_ACCOUNT_SID,
+          authToken: config.TWILIO_AUTH_TOKEN,
+          fromNumber: config.TWILIO_FROM_NUMBER,
+        })
+      : createMockSmsTransport(config.SMS_ENABLED);
+  const whatsAppTransport = createNoopWhatsAppTransport(config.WHATSAPP_ENABLED);
+  const supportCommDispatcher = createSupportCommunicationDispatcher({
+    repository: supportRepository,
+    smsTransport,
+    whatsAppTransport,
+  });
+
+  const supportController = createSupportController({
+    createSupportTicket: createCreateSupportTicket({
+      repository: supportRepository,
+      referenceValidator: supportReferenceValidator,
+      eventBus,
+      onTicketCreated: async (ticket) => {
+        await supportRepository
+          .logCommunicationDelivery({
+            ticketId: ticket.id,
+            userId: ticket.userId,
+            channel: 'email',
+            recipient: ticket.contactEmail,
+            templateKey: 'support/ticket-created',
+            status: config.EMAIL_ENABLED ? 'sent' : 'skipped_disabled',
+          })
+          .catch(() => undefined);
+        await supportCommDispatcher.dispatchOptionalChannels({
+          ticketId: ticket.id,
+          userId: ticket.userId,
+          phone: ticket.contactPhone,
+          templateKey: 'support/ticket-created',
+          smsBody: `Deeda-Mart Support: Ticket #${ticket.ticketNumber} received. We'll respond shortly.`,
+        });
+      },
+    }),
+    getCustomerTickets: createGetCustomerTickets(supportRepository),
+    getTicketDetail: createGetTicketDetail(supportRepository),
+    getGuestTicketByNumber: createGetGuestTicketByNumber(supportRepository),
+    addTicketMessage: createAddTicketMessage({
+      repository: supportRepository,
+      eventBus,
+      onPublicReply: async ({ ticketId, recipientEmail, recipientPhone, recipientUserId }) => {
+        await supportRepository
+          .logCommunicationDelivery({
+            ticketId,
+            userId: recipientUserId,
+            channel: 'email',
+            recipient: recipientEmail,
+            templateKey: 'support/ticket-reply',
+            status: config.EMAIL_ENABLED ? 'sent' : 'skipped_disabled',
+          })
+          .catch(() => undefined);
+        await supportCommDispatcher.dispatchOptionalChannels({
+          ticketId,
+          userId: recipientUserId,
+          phone: recipientPhone,
+          templateKey: 'support/ticket-reply',
+          smsBody: `Deeda-Mart Support: You have a new reply on your support ticket.`,
+        });
+      },
+    }),
+    listAdminSupportTickets: createListAdminSupportTickets(supportRepository),
+    getAdminSupportDashboard: createGetAdminSupportDashboard(supportRepository),
+    assignSupportTicket: createAssignSupportTicket({ repository: supportRepository, eventBus }),
+    updateTicketStatus: createUpdateTicketStatus({ repository: supportRepository, eventBus }),
+    updateTicketPriority: createUpdateTicketPriority(supportRepository),
+    escalateSupportTicket: createEscalateSupportTicket({ repository: supportRepository, eventBus }),
+    resolveSupportTicket: createResolveSupportTicket({
+      repository: supportRepository,
+      eventBus,
+    }),
+    getCustomerCommunicationHistory: createGetCustomerCommunicationHistory(supportRepository),
+  });
+
   const initRealtime = (httpServer: HttpServer): SocketIONotificationGateway => {
     const gateway = createSocketIONotificationGateway({
       httpServer,
@@ -1414,6 +1576,8 @@ export const createContainer = (): Container => {
     cmsRepository,
     cmsUseCases,
     cmsController,
+    supportRepository,
+    supportController,
     shipmentRepository,
     returnRepository,
     disputeRepository,

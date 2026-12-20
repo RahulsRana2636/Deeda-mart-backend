@@ -83,6 +83,79 @@ export interface MediaUseCases {
   recordEntityMediaMetadata(input: RegisterMediaAssetInput): Promise<MediaAsset | null>;
 }
 
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+]);
+
+const SMALL_UPLOAD_FOLDERS = new Set(['avatars', 'reviews', 'returns', 'support']);
+
+const hasAllowedImageMagicBytes = (buf: Buffer): boolean => {
+  if (buf.length < 12) return false;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // GIF: 47 49 46 38
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  // WEBP: RIFF....WEBP
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  // AVIF / HEIF: ....ftypavif or ....ftypavis
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') return true;
+  return false;
+};
+
+const validateImageDataUri = (dataUri: string, folder: string): void => {
+  const match = /^data:([^;,]+);base64,(.+)$/i.exec(dataUri.trim());
+  if (!match) {
+    throw new ValidationError('Invalid image data URI format. Expected base64-encoded image.');
+  }
+  const mime = match[1].toLowerCase();
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+    throw new ValidationError(`Unsupported image MIME type: ${mime}. Allowed: JPEG, PNG, WebP, AVIF, GIF.`);
+  }
+  const rawBuffer = Buffer.from(match[2], 'base64');
+  const maxBytes = SMALL_UPLOAD_FOLDERS.has(folder) ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (rawBuffer.length === 0 || rawBuffer.length > maxBytes) {
+    throw new ValidationError(`Image size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+  }
+  if (!hasAllowedImageMagicBytes(rawBuffer)) {
+    throw new ValidationError('Uploaded file content does not match a valid image signature.');
+  }
+};
+
+const assertSafeMediaUrl = (rawUrl: string): void => {
+  if (rawUrl.startsWith('/') || /^data:image\//i.test(rawUrl)) return;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new ValidationError('Invalid media URL.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new ValidationError('Media URL must use http or https.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.endsWith('.internal') ||
+    host.endsWith('.local')
+  ) {
+    throw new ValidationError('Media URL host is not permitted.');
+  }
+};
+
 export const createMediaUseCases = ({
   mediaAssetRepository,
   mediaStorage,
@@ -94,6 +167,7 @@ export const createMediaUseCases = ({
     const altText = sanitizeAltText(input.altText);
 
     if (input.imageDataUri && input.imageDataUri.trim() !== '') {
+      validateImageDataUri(input.imageDataUri, folder);
       const prefix = input.publicIdPrefix ? `${input.publicIdPrefix.trim()}_` : '';
       const uploaded = await mediaStorage.uploadImage({
         dataUri: input.imageDataUri,
@@ -164,6 +238,7 @@ export const createMediaUseCases = ({
     if (!/^https?:\/\//i.test(url) && !url.startsWith('/') && !/^data:image\//i.test(url)) {
       throw new ValidationError('secureUrl must be a valid http(s) URL.');
     }
+    assertSafeMediaUrl(url);
 
     const folder = normalizeMediaFolder(input.folder);
     const entityType = normalizeEntityType(input.entityType);

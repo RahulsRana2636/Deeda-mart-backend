@@ -13,6 +13,7 @@ import {
   type ReplacementDispatchedPayload,
   type OrderPlacedPayload,
   type PasswordResetRequestedPayload,
+  type SecurityAlertPayload,
   type PaymentFailedPayload,
   type PaymentSucceededPayload,
   type PlatformAlertPayload,
@@ -45,6 +46,15 @@ import type { SendNotificationUseCase } from '../use-cases/SendNotification.js';
 import { renderEmailByTemplate } from '../../infrastructure/templates/templateRegistry.js';
 import { formatCurrency } from '../../infrastructure/templates/shared/baseLayout.js';
 import { logger } from '../../../../shared/logger/Logger.js';
+import {
+  SUPPORT_EVENTS,
+  type SupportTicketAssignedPayload,
+  type SupportTicketCreatedPayload,
+  type SupportTicketEscalatedPayload,
+  type SupportTicketRepliedPayload,
+  type SupportTicketResolvedPayload,
+  type SupportTicketStatusUpdatedPayload,
+} from '../../../support/domain/events/SupportEvents.js';
 
 export interface DocumentLifecycleHooks {
   onOrderPlaced?: (orderId: string) => Promise<void>;
@@ -376,6 +386,30 @@ export const createNotificationOrchestrator = ({
         name: p.name,
         resetUrl: p.resetUrl,
         expiresInMinutes: p.expiresInMinutes ?? 15,
+      },
+      forceEmail: true,
+      correlationId: p.userId,
+    });
+  };
+
+  const handleSecurityAlert = async (event: IEvent<SecurityAlertPayload>) => {
+    const p = event.payload;
+    await dispatchMultiChannel({
+      userId: p.userId,
+      recipientEmail: p.email,
+      recipientRole: 'customer',
+      category: 'account',
+      eventName: NOTIFICATION_EVENTS.SECURITY_ALERT,
+      title: p.title,
+      message: p.message,
+      priority: p.severity === 'critical' ? 'critical' : p.severity === 'warning' ? 'high' : 'normal',
+      actionUrl: '/profile',
+      templateName: 'auth/security-alert',
+      emailPayload: {
+        name: p.name,
+        title: p.title,
+        message: p.message,
+        actionUrl: `${frontendUrl}/profile`,
       },
       forceEmail: true,
       correlationId: p.userId,
@@ -1930,10 +1964,275 @@ export const createNotificationOrchestrator = ({
     }
   };
 
+  const handleSupportTicketCreated = async (event: IEvent<SupportTicketCreatedPayload>) => {
+    const p = event.payload;
+    const trackingUrl = p.guestRawToken
+      ? `${baseUrl}/support/track?ticket=${encodeURIComponent(p.ticketNumber)}&token=${encodeURIComponent(p.guestRawToken)}`
+      : `${baseUrl}/support/tickets/${p.ticketId}`;
+
+    const emailPayload = {
+      customerName: p.contactName,
+      ticketNumber: p.ticketNumber,
+      subject: p.subject,
+      category: p.category,
+      priority: p.priority,
+      slaDueAt: p.slaDueAt,
+      trackingUrl,
+    };
+
+    if (p.userId) {
+      await dispatchMultiChannel({
+        userId: p.userId,
+        recipientEmail: p.contactEmail,
+        recipientRole: 'customer',
+        category: 'support',
+        eventName: SUPPORT_EVENTS.TICKET_CREATED,
+        title: `Support Ticket Created (#${p.ticketNumber})`,
+        message: `We received your support request "${p.subject}".`,
+        priority: p.priority === 'urgent' ? 'high' : 'normal',
+        actionUrl: `/support/tickets/${p.ticketId}`,
+        entityType: 'support_ticket',
+        entityId: p.ticketId,
+        templateName: 'support/ticket-created',
+        emailPayload,
+        idempotencyKey: `support-created:${p.ticketId}`,
+        correlationId: p.ticketId,
+      });
+    } else if (p.contactEmail) {
+      const rendered = renderEmailByTemplate('support/ticket-created', emailPayload);
+      await sendNotificationEmail({
+        eventName: SUPPORT_EVENTS.TICKET_CREATED,
+        recipientEmail: p.contactEmail,
+        recipientRole: 'customer',
+        templateName: 'support/ticket-created',
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        payload: emailPayload,
+        idempotencyKey: `support-created-guest:${p.ticketId}`,
+        correlationId: p.ticketId,
+      });
+    }
+
+    const admins = await resolveAdminRecipients();
+    for (const admin of admins) {
+      const dedupeKey = admin.userId || admin.email || 'admin';
+      await dispatchMultiChannel({
+        userId: admin.userId,
+        recipientEmail: p.priority === 'urgent' || p.priority === 'high' ? admin.email : null,
+        recipientRole: 'admin',
+        category: 'support',
+        eventName: SUPPORT_EVENTS.TICKET_CREATED,
+        title: `New Support Ticket #${p.ticketNumber} (${p.priority.toUpperCase()})`,
+        message: `${p.contactName}: ${p.subject}`,
+        priority: p.priority === 'urgent' ? 'critical' : p.priority === 'high' ? 'high' : 'normal',
+        actionUrl: `/admin/support/${p.ticketId}`,
+        entityType: 'support_ticket',
+        entityId: p.ticketId,
+        templateName:
+          p.priority === 'urgent' || p.priority === 'high' ? 'admin/platform-alert' : undefined,
+        emailPayload:
+          p.priority === 'urgent' || p.priority === 'high'
+            ? {
+                title: `New ${p.priority.toUpperCase()} Support Ticket #${p.ticketNumber}`,
+                message: `${p.contactName} (${p.contactEmail}) opened "${p.subject}" [${p.category}].`,
+                severity: p.priority === 'urgent' ? 'critical' : 'warning',
+                adminUrl: `${baseUrl}/admin/support/${p.ticketId}`,
+              }
+            : undefined,
+        idempotencyKey: `admin-support-created:${p.ticketId}:${dedupeKey}`,
+        correlationId: p.ticketId,
+      });
+    }
+  };
+
+  const handleSupportTicketReplied = async (event: IEvent<SupportTicketRepliedPayload>) => {
+    const p = event.payload;
+    if (p.isInternal) return;
+
+    if (p.senderRole === 'admin') {
+      const ticketUrl = `${baseUrl}/support/tickets/${p.ticketId}`;
+      const emailPayload = {
+        recipientName: p.recipientName,
+        ticketNumber: p.ticketNumber,
+        subject: p.subject,
+        senderName: p.senderName,
+        messagePreview: p.messagePreview,
+        ticketUrl,
+      };
+
+      if (p.recipientUserId) {
+        await dispatchMultiChannel({
+          userId: p.recipientUserId,
+          recipientEmail: p.recipientEmail,
+          recipientRole: 'customer',
+          category: 'support',
+          eventName: SUPPORT_EVENTS.TICKET_REPLIED,
+          title: `New Reply on Ticket #${p.ticketNumber}`,
+          message: p.messagePreview,
+          priority: 'normal',
+          actionUrl: `/support/tickets/${p.ticketId}`,
+          entityType: 'support_ticket',
+          entityId: p.ticketId,
+          templateName: 'support/ticket-reply',
+          emailPayload,
+          idempotencyKey: `support-reply:${p.messageId}`,
+          correlationId: p.ticketId,
+        });
+      } else if (p.recipientEmail) {
+        const rendered = renderEmailByTemplate('support/ticket-reply', emailPayload);
+        await sendNotificationEmail({
+          eventName: SUPPORT_EVENTS.TICKET_REPLIED,
+          recipientEmail: p.recipientEmail,
+          recipientRole: 'customer',
+          templateName: 'support/ticket-reply',
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          payload: emailPayload,
+          idempotencyKey: `support-reply-guest:${p.messageId}`,
+          correlationId: p.ticketId,
+        });
+      }
+    } else if (p.recipientUserId) {
+      await dispatchMultiChannel({
+        userId: p.recipientUserId,
+        recipientRole: 'admin',
+        category: 'support',
+        eventName: SUPPORT_EVENTS.TICKET_REPLIED,
+        title: `Customer Replied on #${p.ticketNumber}`,
+        message: `${p.senderName}: ${p.messagePreview}`,
+        priority: 'normal',
+        actionUrl: `/admin/support/${p.ticketId}`,
+        entityType: 'support_ticket',
+        entityId: p.ticketId,
+        idempotencyKey: `admin-support-reply:${p.messageId}`,
+        correlationId: p.ticketId,
+      });
+    }
+  };
+
+  const handleSupportTicketStatusUpdated = async (
+    event: IEvent<SupportTicketStatusUpdatedPayload>,
+  ) => {
+    const p = event.payload;
+    if (!p.userId) return;
+    await dispatchMultiChannel({
+      userId: p.userId,
+      recipientRole: 'customer',
+      category: 'support',
+      eventName: SUPPORT_EVENTS.TICKET_STATUS_UPDATED,
+      title: `Ticket #${p.ticketNumber} Status: ${p.newStatus.replace(/_/g, ' ')}`,
+      message: `Your support ticket "${p.subject}" is now ${p.newStatus.replace(/_/g, ' ')}.`,
+      priority: 'normal',
+      actionUrl: `/support/tickets/${p.ticketId}`,
+      entityType: 'support_ticket',
+      entityId: p.ticketId,
+      idempotencyKey: `support-status:${p.ticketId}:${p.newStatus}:${Date.now()}`,
+      correlationId: p.ticketId,
+    });
+  };
+
+  const handleSupportTicketAssigned = async (event: IEvent<SupportTicketAssignedPayload>) => {
+    const p = event.payload;
+    await dispatchMultiChannel({
+      userId: p.assignedAdminId,
+      recipientRole: 'admin',
+      category: 'support',
+      eventName: SUPPORT_EVENTS.TICKET_ASSIGNED,
+      title: `Assigned Support Ticket #${p.ticketNumber}`,
+      message: `You were assigned ticket "${p.subject}" (${p.priority.toUpperCase()}).`,
+      priority: p.priority === 'urgent' ? 'high' : 'normal',
+      actionUrl: `/admin/support/${p.ticketId}`,
+      entityType: 'support_ticket',
+      entityId: p.ticketId,
+      idempotencyKey: `support-assigned:${p.ticketId}:${p.assignedAdminId}:${Date.now()}`,
+      correlationId: p.ticketId,
+    });
+  };
+
+  const handleSupportTicketEscalated = async (event: IEvent<SupportTicketEscalatedPayload>) => {
+    const p = event.payload;
+    const admins = await resolveAdminRecipients();
+    for (const admin of admins) {
+      const dedupeKey = admin.userId || admin.email || 'admin';
+      await dispatchMultiChannel({
+        userId: admin.userId,
+        recipientEmail: admin.email,
+        recipientRole: 'admin',
+        category: 'support',
+        eventName: SUPPORT_EVENTS.TICKET_ESCALATED,
+        title: `ESCALATED: Ticket #${p.ticketNumber}`,
+        message: `${p.subject} — Reason: ${p.reason}`,
+        priority: 'critical',
+        actionUrl: `/admin/support/${p.ticketId}`,
+        entityType: 'support_ticket',
+        entityId: p.ticketId,
+        templateName: 'support/ticket-escalated',
+        emailPayload: {
+          ticketNumber: p.ticketNumber,
+          subject: p.subject,
+          priority: p.priority,
+          reason: p.reason,
+          adminUrl: `${baseUrl}/admin/support/${p.ticketId}`,
+        },
+        idempotencyKey: `support-escalated:${p.ticketId}:${dedupeKey}`,
+        correlationId: p.ticketId,
+      });
+    }
+  };
+
+  const handleSupportTicketResolved = async (event: IEvent<SupportTicketResolvedPayload>) => {
+    const p = event.payload;
+    const ticketUrl = `${baseUrl}/support/tickets/${p.ticketId}`;
+    const emailPayload = {
+      customerName: p.contactName,
+      ticketNumber: p.ticketNumber,
+      subject: p.subject,
+      resolutionSummary: p.resolutionSummary,
+      ticketUrl,
+    };
+
+    if (p.userId) {
+      await dispatchMultiChannel({
+        userId: p.userId,
+        recipientEmail: p.contactEmail,
+        recipientRole: 'customer',
+        category: 'support',
+        eventName: SUPPORT_EVENTS.TICKET_RESOLVED,
+        title: `Support Ticket #${p.ticketNumber} Resolved`,
+        message: p.resolutionSummary,
+        priority: 'normal',
+        actionUrl: `/support/tickets/${p.ticketId}`,
+        entityType: 'support_ticket',
+        entityId: p.ticketId,
+        templateName: 'support/ticket-resolved',
+        emailPayload,
+        idempotencyKey: `support-resolved:${p.ticketId}`,
+        correlationId: p.ticketId,
+      });
+    } else if (p.contactEmail) {
+      const rendered = renderEmailByTemplate('support/ticket-resolved', emailPayload);
+      await sendNotificationEmail({
+        eventName: SUPPORT_EVENTS.TICKET_RESOLVED,
+        recipientEmail: p.contactEmail,
+        recipientRole: 'customer',
+        templateName: 'support/ticket-resolved',
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        payload: emailPayload,
+        idempotencyKey: `support-resolved-guest:${p.ticketId}`,
+        correlationId: p.ticketId,
+      });
+    }
+  };
+
   const EVENT_HANDLERS: Record<string, (event: IEvent<any>) => Promise<void>> = {
     [NOTIFICATION_EVENTS.USER_REGISTERED]: handleUserRegistered,
     [NOTIFICATION_EVENTS.VERIFICATION_REQUESTED]: handleVerificationRequested,
     [NOTIFICATION_EVENTS.PASSWORD_RESET_REQUESTED]: handlePasswordResetRequested,
+    [NOTIFICATION_EVENTS.SECURITY_ALERT]: handleSecurityAlert,
     [NOTIFICATION_EVENTS.ORDER_PLACED]: handleOrderPlaced,
     [NOTIFICATION_EVENTS.SELLER_STATUS_UPDATED]: handleSellerStatusUpdated,
     [NOTIFICATION_EVENTS.ORDER_CANCELLED]: handleOrderCancelled,
@@ -1971,6 +2270,12 @@ export const createNotificationOrchestrator = ({
     [NOTIFICATION_EVENTS.SHIPMENT_RTO_INITIATED]: handleShipmentLifecycle,
     [NOTIFICATION_EVENTS.PRODUCT_BACK_IN_STOCK]: handleProductBackInStock,
     [NOTIFICATION_EVENTS.PRODUCT_PRICE_DROP]: handleProductPriceDrop,
+    [SUPPORT_EVENTS.TICKET_CREATED]: handleSupportTicketCreated,
+    [SUPPORT_EVENTS.TICKET_REPLIED]: handleSupportTicketReplied,
+    [SUPPORT_EVENTS.TICKET_STATUS_UPDATED]: handleSupportTicketStatusUpdated,
+    [SUPPORT_EVENTS.TICKET_ASSIGNED]: handleSupportTicketAssigned,
+    [SUPPORT_EVENTS.TICKET_ESCALATED]: handleSupportTicketEscalated,
+    [SUPPORT_EVENTS.TICKET_RESOLVED]: handleSupportTicketResolved,
   };
 
   const processEvent = async (event: IEvent<any>): Promise<void> => {

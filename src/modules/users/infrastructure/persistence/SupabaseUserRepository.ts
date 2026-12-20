@@ -54,7 +54,13 @@ export const createSupabaseUserRepository = (supabase: SupabaseClient): UserRepo
   async createUser(data: CreateUserData): Promise<User> {
     const { data: newUser, error } = await supabase
       .from('users')
-      .insert([{ email: data.email, password: data.password, role: data.role || 'user' }])
+      .insert([{
+        email: data.email,
+        password: data.password ?? null,
+        role: data.role || 'user',
+        ...(data.email_verified !== undefined ? { email_verified: data.email_verified } : {}),
+        ...(data.email_verified_at !== undefined ? { email_verified_at: data.email_verified_at } : {}),
+      }])
       .select()
       .single();
 
@@ -270,6 +276,37 @@ export const createSupabaseUserRepository = (supabase: SupabaseClient): UserRepo
       .from('users')
       .update({ last_login_at: new Date().toISOString() })
       .eq('id', userId);
+  },
+
+  async updatePassword(userId: string, hashedPassword: string): Promise<void> {
+    const { error } = await supabase
+      .from('users')
+      .update({ password: hashedPassword })
+      .eq('id', userId);
+    if (error) throw new AppError(`Failed to update password: ${error.message}`, 500);
+  },
+
+  async markEmailVerified(userId: string): Promise<void> {
+    const { error } = await supabase
+      .from('users')
+      .update({
+        email_verified: true,
+        email_verified_at: new Date().toISOString(),
+      })
+      .eq('id', userId);
+    if (error) throw new AppError(`Failed to mark email verified: ${error.message}`, 500);
+  },
+
+  async deactivateAccount(userId: string, reason: string | null): Promise<void> {
+    const { error } = await supabase
+      .from('users')
+      .update({
+        status: 'deactivated',
+        deactivated_at: new Date().toISOString(),
+        deactivation_reason: reason,
+      })
+      .eq('id', userId);
+    if (error) throw new AppError(`Failed to deactivate account: ${error.message}`, 500);
   },
 
   async deleteUserById(userId: string): Promise<void> {

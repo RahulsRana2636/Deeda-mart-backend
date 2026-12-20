@@ -25,8 +25,10 @@ export interface AdminUserDetailData extends UserWithProfileData {
 
 export interface CreateUserData {
   email: string;
-  password: string;
+  password?: string | null;
   role?: string;
+  email_verified?: boolean;
+  email_verified_at?: string | null;
 }
 
 export interface CreateProfileData {
@@ -72,6 +74,9 @@ export interface UserRepository {
     actorId: string,
   ): Promise<UserWithProfileData>;
   updateLastLogin?(userId: string): Promise<void>;
+  updatePassword?(userId: string, hashedPassword: string): Promise<void>;
+  markEmailVerified?(userId: string): Promise<void>;
+  deactivateAccount?(userId: string, reason: string | null): Promise<void>;
   deleteUserById?(userId: string): Promise<void>;
   countUsers(): Promise<number>;
   countActiveUsers(): Promise<number>;

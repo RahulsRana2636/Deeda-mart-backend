@@ -1,10 +1,13 @@
 import { UserRepository } from '../../../users/application/ports/UserRepository.js';
 import { IPasswordHashPort } from '../ports/AuthPorts.js';
+import type { AuthSecurityRepository } from '../ports/AuthSecurityRepository.js';
+import type { ITokenService } from '../../../../infrastructure/auth/TokenService.js';
 import { RegisterInputDTO, RegisterResultDTO } from '../dto/AuthDTO.js';
 import type { MediaStoragePort } from '../../../../infrastructure/media/MediaStoragePort.js';
 import { resolveEntityImageUrl } from '../../../../infrastructure/media/resolveMediaUrl.js';
 import { ConflictError, ValidationError } from '../../../../shared/errors/DomainErrors.js';
 import type { IEventBus } from '../../../../infrastructure/messaging/EventBus.js';
+import { config } from '../../../../config/env.config.js';
 import {
   NOTIFICATION_EVENTS,
   createDomainEvent,
@@ -22,10 +25,20 @@ export interface RegisterUserDependencies {
   mediaStorage?: MediaStoragePort;
   eventBus?: IEventBus;
   referralPort?: RegisterReferralPort;
+  authSecurityRepository?: AuthSecurityRepository;
+  tokenService?: ITokenService;
 }
 
 export const createRegisterUser =
-  ({ userRepository, passwordHasher, mediaStorage, eventBus, referralPort }: RegisterUserDependencies) =>
+  ({
+    userRepository,
+    passwordHasher,
+    mediaStorage,
+    eventBus,
+    referralPort,
+    authSecurityRepository,
+    tokenService,
+  }: RegisterUserDependencies) =>
   async (dto: RegisterInputDTO): Promise<RegisterResultDTO> => {
     const { email, password, role = 'user', name, phone_number, address, avatar_url, referralCode } = dto;
 
@@ -88,11 +101,32 @@ export const createRegisterUser =
       }),
     );
 
+    if (authSecurityRepository && tokenService) {
+      const rawToken = tokenService.generateOpaqueToken(32);
+      const tokenHash = tokenService.hashToken(rawToken);
+      const expiresAt = new Date(
+        Date.now() + config.EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000,
+      );
+      await authSecurityRepository.createEmailVerificationToken(newUser.id, tokenHash, expiresAt);
+      const verificationUrl = `${config.FRONTEND_URL}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+      eventBus?.publishAsync(
+        createDomainEvent(NOTIFICATION_EVENTS.VERIFICATION_REQUESTED, {
+          userId: newUser.id,
+          email: newUser.email,
+          name,
+          verificationUrl,
+          expiresInMinutes: config.EMAIL_VERIFICATION_TTL_HOURS * 60,
+        }),
+      );
+    }
+
     return {
       user: {
         id: newUser.id,
         email: newUser.email,
         role: newUser.role,
+        email_verified: Boolean(newUser.emailVerified),
         name,
         phone_number: phone_number ?? null,
         address: address ?? null,

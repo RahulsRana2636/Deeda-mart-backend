@@ -50,6 +50,23 @@ export interface EnvConfig {
   DOCUMENT_LINK_SECRET: string;
   DOCUMENT_LINK_TTL_HOURS: number;
   DOCUMENT_ATTACH_PDF_EMAIL: boolean;
+  SMS_ENABLED: boolean;
+  SMS_PROVIDER: string;
+  TWILIO_ACCOUNT_SID: string;
+  TWILIO_AUTH_TOKEN: string;
+  TWILIO_FROM_NUMBER: string;
+  WHATSAPP_ENABLED: boolean;
+  SUPPORT_EMAIL_ADDRESS: string;
+  ACCESS_TOKEN_TTL: string;
+  REFRESH_TOKEN_TTL_DAYS: number;
+  EMAIL_VERIFICATION_TTL_HOURS: number;
+  PASSWORD_RESET_TTL_MINUTES: number;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_CLIENT_SECRET: string;
+  GOOGLE_CALLBACK_URL: string;
+  CSRF_PROTECTION_ENABLED: boolean;
+  RATE_LIMIT_ENABLED: boolean;
+  TRUST_PROXY_HOPS: number;
 }
 
 const parseBoolean = (val: string | undefined, fallback: boolean): boolean => {
@@ -183,6 +200,26 @@ const getEnv = (): EnvConfig => {
     DOCUMENT_LINK_SECRET: (process.env.DOCUMENT_LINK_SECRET || jwtSecret).trim(),
     DOCUMENT_LINK_TTL_HOURS: Math.max(1, parseIntWithFallback(process.env.DOCUMENT_LINK_TTL_HOURS, 168)),
     DOCUMENT_ATTACH_PDF_EMAIL: parseBoolean(process.env.DOCUMENT_ATTACH_PDF_EMAIL, true),
+    SMS_ENABLED: parseBoolean(process.env.SMS_ENABLED, false),
+    SMS_PROVIDER: (process.env.SMS_PROVIDER || 'mock').trim().toLowerCase(),
+    TWILIO_ACCOUNT_SID: (process.env.TWILIO_ACCOUNT_SID || '').trim(),
+    TWILIO_AUTH_TOKEN: (process.env.TWILIO_AUTH_TOKEN || '').trim(),
+    TWILIO_FROM_NUMBER: (process.env.TWILIO_FROM_NUMBER || '').trim(),
+    WHATSAPP_ENABLED: parseBoolean(process.env.WHATSAPP_ENABLED, false),
+    SUPPORT_EMAIL_ADDRESS: (process.env.SUPPORT_EMAIL_ADDRESS || 'support@deedamart.com').trim(),
+    ACCESS_TOKEN_TTL: (process.env.ACCESS_TOKEN_TTL || '15m').trim(),
+    REFRESH_TOKEN_TTL_DAYS: Math.max(1, parseIntWithFallback(process.env.REFRESH_TOKEN_TTL_DAYS, 7)),
+    EMAIL_VERIFICATION_TTL_HOURS: Math.max(1, parseIntWithFallback(process.env.EMAIL_VERIFICATION_TTL_HOURS, 24)),
+    PASSWORD_RESET_TTL_MINUTES: Math.max(5, parseIntWithFallback(process.env.PASSWORD_RESET_TTL_MINUTES, 30)),
+    GOOGLE_CLIENT_ID: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+    GOOGLE_CLIENT_SECRET: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    GOOGLE_CALLBACK_URL: normalizeUrl(
+      process.env.GOOGLE_CALLBACK_URL ||
+        (backendPublicUrl ? `${backendPublicUrl}/api/auth/google/callback` : 'http://localhost:5000/api/auth/google/callback'),
+    ),
+    CSRF_PROTECTION_ENABLED: parseBoolean(process.env.CSRF_PROTECTION_ENABLED, true),
+    RATE_LIMIT_ENABLED: parseBoolean(process.env.RATE_LIMIT_ENABLED, true),
+    TRUST_PROXY_HOPS: Math.max(0, parseIntWithFallback(process.env.TRUST_PROXY_HOPS, 1)),
   };
 };
 

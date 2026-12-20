@@ -57,6 +57,10 @@ const CATEGORY_METADATA: Record<
     label: 'Wishlist & Product Alerts',
     description: 'Back-in-stock alerts and price drop notifications for tracked products.',
   },
+  support: {
+    label: 'Customer Support',
+    description: 'Support ticket confirmations, replies, escalations, and resolutions.',
+  },
 };
 
 export type GetNotificationPreferencesUseCase = (params: {

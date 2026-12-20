@@ -64,10 +64,16 @@ describe('AuthController cross-domain auth', () => {
     assert.equal(mockRes.statusCode, 200);
     assert.equal(mockRes.body.token, 'jwt-login-token');
     assert.equal(mockRes.body.user.id, 'user-1');
-    assert.equal(mockRes.cookiesSet.length, 1);
-    assert.equal(mockRes.cookiesSet[0].name, 'token');
-    assert.equal(mockRes.cookiesSet[0].value, 'jwt-login-token');
-    assert.equal(mockRes.cookiesSet[0].options.httpOnly, true);
+    const accessCookie = mockRes.cookiesSet.find((c) => c.name === 'dm_access_token');
+    const legacyCookie = mockRes.cookiesSet.find((c) => c.name === 'token');
+    const csrfCookie = mockRes.cookiesSet.find((c) => c.name === 'dm_csrf_token');
+    assert.ok(accessCookie);
+    assert.equal(accessCookie.value, 'jwt-login-token');
+    assert.equal(accessCookie.options.httpOnly, true);
+    assert.ok(legacyCookie);
+    assert.equal(legacyCookie.value, 'jwt-login-token');
+    assert.ok(csrfCookie);
+    assert.equal(csrfCookie.options.httpOnly, false);
   });
 
   it('issues a verifiable short-lived socket token for authenticated users', async () => {
@@ -107,9 +113,15 @@ describe('AuthController cross-domain auth', () => {
     const mockRes = createMockResponse();
     await controller.logout({} as any, mockRes.res);
     assert.equal(mockRes.statusCode, 200);
-    assert.equal(mockRes.cookiesCleared.length, 1);
-    assert.equal(mockRes.cookiesCleared[0].name, 'token');
-    assert.equal(mockRes.cookiesCleared[0].options.httpOnly, true);
-    assert.equal(mockRes.cookiesCleared[0].options.path, '/');
+    const clearedAccess = mockRes.cookiesCleared.find((c) => c.name === 'dm_access_token');
+    const clearedLegacy = mockRes.cookiesCleared.find((c) => c.name === 'token');
+    const clearedRefresh = mockRes.cookiesCleared.find((c) => c.name === 'dm_refresh_token');
+    assert.ok(clearedAccess);
+    assert.equal(clearedAccess.options.httpOnly, true);
+    assert.equal(clearedAccess.options.path, '/');
+    assert.ok(clearedLegacy);
+    assert.equal(clearedLegacy.options.httpOnly, true);
+    assert.ok(clearedRefresh);
+    assert.equal(clearedRefresh.options.path, '/api/auth');
   });
 });

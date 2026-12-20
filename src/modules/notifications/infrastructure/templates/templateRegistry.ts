@@ -2,6 +2,7 @@ import {
   renderWelcomeEmail,
   renderVerifyEmail,
   renderResetPasswordEmail,
+  renderSecurityAlertEmail,
   renderOrderConfirmationEmail,
   renderOrderAcceptedEmail,
   renderOrderRejectedEmail,
@@ -30,6 +31,10 @@ import {
   renderDocumentCopyEmail,
   renderBackInStockEmail,
   renderPriceDropEmail,
+  renderSupportTicketCreatedEmail,
+  renderSupportTicketReplyEmail,
+  renderSupportTicketEscalatedEmail,
+  renderSupportTicketResolvedEmail,
   type RenderedEmail,
 } from './index.js';
 
@@ -37,6 +42,7 @@ const TEMPLATE_RENDERERS: Record<string, (data: any) => RenderedEmail> = {
   'auth/welcome': renderWelcomeEmail,
   'auth/verify-email': renderVerifyEmail,
   'auth/reset-password': renderResetPasswordEmail,
+  'auth/security-alert': renderSecurityAlertEmail,
   'orders/order-confirmation': renderOrderConfirmationEmail,
   'orders/order-accepted': renderOrderAcceptedEmail,
   'orders/order-rejected': renderOrderRejectedEmail,
@@ -65,6 +71,10 @@ const TEMPLATE_RENDERERS: Record<string, (data: any) => RenderedEmail> = {
   'documents/document-copy': renderDocumentCopyEmail,
   'engagement/back-in-stock': renderBackInStockEmail,
   'engagement/price-drop': renderPriceDropEmail,
+  'support/ticket-created': renderSupportTicketCreatedEmail,
+  'support/ticket-reply': renderSupportTicketReplyEmail,
+  'support/ticket-escalated': renderSupportTicketEscalatedEmail,
+  'support/ticket-resolved': renderSupportTicketResolvedEmail,
 };
 
 export const renderEmailByTemplate = (

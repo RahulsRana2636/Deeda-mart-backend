@@ -5,6 +5,7 @@ export const NOTIFICATION_EVENTS = {
   USER_REGISTERED: 'auth.user_registered',
   VERIFICATION_REQUESTED: 'auth.verification_requested',
   PASSWORD_RESET_REQUESTED: 'auth.password_reset_requested',
+  SECURITY_ALERT: 'auth.security_alert',
 
   // 4.1 & 4.2 Orders
   ORDER_PLACED: 'order.placed',
@@ -82,6 +83,15 @@ export interface PasswordResetRequestedPayload {
   name: string;
   resetUrl: string;
   expiresInMinutes?: number;
+}
+
+export interface SecurityAlertPayload {
+  userId: string;
+  email: string;
+  name: string;
+  title: string;
+  message: string;
+  severity?: 'info' | 'warning' | 'critical';
 }
 
 export interface OrderPlacedPayload {

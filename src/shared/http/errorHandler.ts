@@ -9,6 +9,8 @@ export const errorHandler: ErrorRequestHandler = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   next: NextFunction
 ): void => {
+  const isProd = process.env.NODE_ENV === 'production';
+
   if (err instanceof AppError) {
     logger.warn(`Operational error: ${err.message}`, {
       statusCode: err.statusCode,
@@ -20,7 +22,7 @@ export const errorHandler: ErrorRequestHandler = (
     res.status(err.statusCode).json({
       message: err.message,
       ...(err.details ? { details: err.details } : {}),
-      ...(process.env.NODE_ENV !== 'production' ? { stack: err.stack } : {}),
+      ...(!isProd ? { stack: err.stack } : {}),
     });
     return;
   }
@@ -29,11 +31,14 @@ export const errorHandler: ErrorRequestHandler = (
   logger.error(`Unhandled exception on ${req.method} ${req.path}: ${err?.message || err}`, err);
 
   const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-  const message = err?.message || 'Internal server error';
+  const message =
+    isProd && status >= 500
+      ? 'An internal server error occurred. Please try again later.'
+      : err?.message || 'Internal server error';
 
   res.status(status).json({
     message,
     error: message,
-    ...(process.env.NODE_ENV !== 'production' ? { stack: err?.stack } : {}),
+    ...(!isProd ? { stack: err?.stack } : {}),
   });
 };

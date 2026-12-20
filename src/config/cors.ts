@@ -70,6 +70,7 @@ export const createCorsOptions = (policy: CorsPolicyConfig): CorsOptions => ({
     'Idempotency-Key',
     'X-Requested-With',
     'X-Search-Session',
+    'X-CSRF-Token',
     'Accept',
   ],
   exposedHeaders: ['Content-Disposition'],

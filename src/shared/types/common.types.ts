@@ -17,4 +17,7 @@ export interface PaginatedResult<T> {
 export interface AuthenticatedUserPayload {
   id: string;
   role: string;
+  sessionId?: string;
+  tokenType?: 'access' | 'socket';
+  emailVerified?: boolean;
 }

@@ -12,6 +12,7 @@ export type MediaEntityType =
   | 'cms_page'
   | 'promotion'
   | 'wholesaler'
+  | 'support_ticket'
   | 'unassigned';
 
 export type MediaProvider = 'cloudinary' | 'external' | 'mock_fallback';
@@ -48,6 +49,7 @@ export const ALLOWED_MEDIA_FOLDERS = new Set([
   'avatars',
   'reviews',
   'returns',
+  'support',
   'categories',
   'brands',
   'promotions',
@@ -72,6 +74,7 @@ export const ALLOWED_ENTITY_TYPES = new Set<MediaEntityType>([
   'cms_page',
   'promotion',
   'wholesaler',
+  'support_ticket',
   'unassigned',
 ]);
 

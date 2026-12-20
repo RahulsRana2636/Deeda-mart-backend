@@ -10,7 +10,8 @@ export type NotificationCategory =
   | 'disputes'
   | 'platform'
   | 'account'
-  | 'alerts';
+  | 'alerts'
+  | 'support';
 
 export type NotificationPriority = 'low' | 'normal' | 'high' | 'critical';
 
@@ -79,6 +80,7 @@ export const ALL_NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   'platform',
   'account',
   'alerts',
+  'support',
 ] as const;
 
 const ROLE_ALLOWED_SCOPES: Record<string, RecipientRole[]> = {
@@ -90,10 +92,10 @@ const ROLE_ALLOWED_SCOPES: Record<string, RecipientRole[]> = {
 };
 
 const ROLE_CATEGORIES: Record<RecipientRole, NotificationCategory[]> = {
-  customer: ['orders', 'payments', 'refunds', 'returns', 'alerts', 'platform', 'account'],
+  customer: ['orders', 'payments', 'refunds', 'returns', 'alerts', 'platform', 'account', 'support'],
   shopkeeper: ['orders', 'returns', 'payments', 'inventory', 'shops', 'platform', 'account'],
   wholesaler: ['orders', 'payments', 'platform', 'account'],
-  admin: ['shops', 'payments', 'disputes', 'returns', 'refunds', 'platform', 'account'],
+  admin: ['shops', 'payments', 'disputes', 'returns', 'refunds', 'platform', 'account', 'support'],
 };
 
 /**
